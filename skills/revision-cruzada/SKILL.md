@@ -1,6 +1,6 @@
 ---
 name: revision-cruzada
-description: Pide a un modelo de otra empresa (GPT con Codex por defecto) que revise el trabajo que acabas de hacer, sin que pueda tocar nada, y aplica solo lo que compruebes que es verdad. Úsala al terminar una tarea que importe (una app, una función nueva, un arreglo delicado), antes de dar algo por bueno, o cuando quieras una segunda opinión sobre una decisión. Admite rondas de seguimiento con el mismo revisor.
+description: Pide a un modelo de otra empresa (GPT con OpenCode por defecto) que revise el trabajo que acabas de hacer, sin que pueda tocar nada, y aplica solo lo que compruebes que es verdad. Úsala al terminar una tarea que importe (una app, una función nueva, un arreglo delicado), antes de dar algo por bueno, o cuando quieras una segunda opinión sobre una decisión. Admite rondas de seguimiento con el mismo revisor.
 ---
 
 # Revisión cruzada entre IAs
@@ -14,20 +14,21 @@ Tú decides qué se aplica.
 
 Vale cualquier combinación de IAs que se puedan lanzar desde el terminal sin conversación
 (Claude Code, Codex, Gemini CLI, OpenCode...). La única regla: el revisor es **de otra empresa** que tú.
-Por defecto, GPT con **Codex**; para otros modelos, ver "Otros revisores" al final.
+Por defecto, GPT (GPT-6.3 Astra) con **OpenCode**; para otros modelos, ver "Otros revisores" al final.
 
 ## Requisitos (compruébalos antes de empezar)
 
-1. **Codex instalado.** `codex --version`. Si no está, pide permiso al usuario e instálalo:
-   `npm install -g @openai/codex` (o `brew install codex` en macOS).
-2. **Sesión iniciada con su cuenta de ChatGPT** (Plus o superior): `codex login status`. Si no hay
-   sesión, `codex login` abre el navegador y el usuario acepta. Es una sola vez. Si no puedes
-   completarlo tú, díselo al usuario y espera a que lo haga.
+1. **OpenCode instalado.** `opencode --version`. Si no está, pide permiso al usuario e instálalo:
+   `curl -fsSL https://opencode.ai/install | bash` (o `brew install opencode`; Windows: `npm install -g opencode-ai`).
+2. **Sesión iniciada con su cuenta de ChatGPT** (Plus o superior): `opencode auth list` debe mostrar
+   OpenAI. Si no, `opencode auth login`, elige OpenAI y "ChatGPT Plus/Pro"; abre el navegador y el
+   usuario acepta. Es una sola vez. Si no puedes completarlo tú, díselo al usuario y espera.
 
 ### Configuración
 
-- Revisor: el modelo por defecto de Codex (el mejor GPT de su plan). Para fijar otro: `-m <modelo>`.
-- Esfuerzo: `high` (`-c model_reasoning_effort="high"`; opciones `low`, `medium`, `high`, `xhigh`).
+- Revisor: `openai/gpt-6.3-astra` (comprueba que existe con `opencode models | grep '^openai/'`; si no,
+  usa el GPT más alto de la lista).
+- Esfuerzo: `high`, pegado al modelo con `#high` (opciones `low`, `medium`, `high`, `xhigh`).
 
 ## Cuándo usarla
 
@@ -55,22 +56,23 @@ Prepara el prompt en `.revision/prompt.md` con la plantilla de "Prompt del revis
 rellenando el contexto. Después ejecuta, desde la carpeta del proyecto:
 
 ```bash
-codex exec --sandbox read-only --skip-git-repo-check -c model_reasoning_effort="high" \
-  --json -o .revision/ronda-1.md - < .revision/prompt.md > .revision/ronda-1.jsonl
+OPENCODE_CONFIG_CONTENT='{"agent":{"revisor":{"mode":"primary","description":"revisor de solo lectura","permission":{"edit":"deny","webfetch":"deny","external_directory":"deny","task":"deny","bash":{"*":"deny","cat*":"allow","ls*":"allow","head*":"allow","tail*":"allow","wc*":"allow","grep*":"allow","rg*":"allow","find*":"allow","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow"}}}}}' \
+opencode run --standalone --agent revisor -m 'openai/gpt-6.3-astra#high' --format json \
+  "$(cat .revision/prompt.md)" < /dev/null > .revision/ronda-1.jsonl
 ```
 
 Importante:
 
-- **`--sandbox read-only`** es lo que hace que el revisor solo pueda leer. No lo quites.
-- `--skip-git-repo-check` hace falta si la carpeta no es un repo de git (Codex se niega si no).
-  Con `read-only` no hay riesgo.
-- El `-` final hace que lea el prompt de `.revision/prompt.md`, así no se queda esperando nada.
-- Una revisión tarda de 3 a 10 minutos. Usa un tiempo límite de al menos 30 minutos o ejecútalo en
+- **El agente `revisor`** (la variable `OPENCODE_CONFIG_CONTENT`) es lo que hace que solo pueda leer:
+  no puede editar, ni usar la red, ni salir de la carpeta, y en el terminal solo comandos de lectura. No lo quites.
+- `--standalone` y `< /dev/null` son obligatorios (sin el primero: `Agent not found: "revisor"`;
+  sin el segundo se queda colgado). En Windows (PowerShell): `$env:OPENCODE_CONFIG_CONTENT='...'`.
+- Una revisión tarda de 1 a 10 minutos. Usa un tiempo límite de al menos 30 minutos o ejecútalo en
   segundo plano y sigue con otra cosa; nunca dejes que tu herramienta lo corte a los 2 minutos.
 
-Al acabar, la respuesta del revisor está en `.revision/ronda-1.md`. En `.revision/ronda-1.jsonl`, el
-primer evento (`"type":"thread.started"`) trae el `thread_id` para las rondas siguientes. Si hay un
-evento `"type":"error"` o `"type":"turn.failed"`, para y cuéntaselo al usuario.
+Al acabar, la respuesta del revisor es el texto de los eventos `"type":"text"` (`part.text`) de
+`.revision/ronda-1.jsonl`; guárdala en `.revision/ronda-1.md`. Cada evento trae el `sessionID` para las
+rondas siguientes. Si hay un evento `"type":"error"`, para y cuéntaselo al usuario.
 
 ## Paso 3: comprueba cada hallazgo antes de tocar nada
 
@@ -91,10 +93,11 @@ Si la revisión no terminó (tiempo agotado, error), dilo así: "revisión sin c
 ## Rondas de seguimiento
 
 Para que el revisor compruebe tus arreglos o discutirle un hallazgo, continúa **la misma sesión**
-(recuerda todo lo que leyó) con el `thread_id` y un mensaje nuevo:
+(recuerda todo lo que leyó) con `-s <sessionID>` y un mensaje nuevo, con la misma variable:
 
 ```bash
-codex exec resume <thread_id> --skip-git-repo-check -o .revision/ronda-2.md \
+OPENCODE_CONFIG_CONTENT='<la misma de arriba>' \
+opencode run --standalone --agent revisor -m 'openai/gpt-6.3-astra#high' -s <sessionID> --format json \
   "Arreglado el 1 en <fichero>. Descartado el 2 porque <evidencia>. Vuelve a comprobarlo." \
   < /dev/null > .revision/ronda-2.jsonl
 ```
@@ -162,27 +165,17 @@ claude -p --tools "Read,Grep,Glob" --permission-mode dontAsk < .revision/prompt.
 
 ## Errores típicos
 
-- `codex: command not found`: no está instalado o no está en el PATH (ver Requisitos).
-- `Not inside a trusted directory` o parecido: falta `--skip-git-repo-check`.
-- Error de autenticación: `codex login` otra vez. No reintentes en bucle; avisa al usuario.
-- Se queda colgado sin hacer nada: le falta el prompt (el `-` con `< .revision/prompt.md`, o
-  `< /dev/null` si el prompt va entre comillas).
+- `opencode: command not found`: no está instalado o no está en el PATH (suele estar en `~/.opencode/bin`).
+- `Agent not found: "revisor"`: falta `--standalone` o la variable `OPENCODE_CONFIG_CONTENT`.
+- `Model not found`: mira `opencode models | grep '^openai/'` y usa uno de la lista.
+- Error de autenticación: `opencode auth login` otra vez. No reintentes en bucle; avisa al usuario.
+- Se queda colgado sin hacer nada: falta `< /dev/null`.
 - Respuesta vacía o tiempo agotado: revisión sin confirmar. Díselo al usuario tal cual.
 
-## Otros revisores (Gemini, DeepSeek, Qwen, Kimi, GLM...)
+## Otros revisores
 
-Mismo método con **OpenCode** (OpenCode 2), que vale para casi cualquier proveedor. Instalación:
-`curl -fsSL https://opencode.ai/install | bash` (o `brew install opencode`; Windows:
-`npm install -g opencode-ai`). Sesión: `opencode auth login` con el proveedor elegido. Modelos:
-`opencode models | grep '^<proveedor>/'`. El revisor de solo lectura se define en la variable y se lanza así:
-
-```bash
-OPENCODE_CONFIG_CONTENT='{"agent":{"revisor":{"mode":"primary","description":"revisor de solo lectura","permission":{"edit":"deny","webfetch":"deny","external_directory":"deny","task":"deny","bash":{"*":"deny","cat*":"allow","ls*":"allow","head*":"allow","tail*":"allow","wc*":"allow","grep*":"allow","rg*":"allow","find*":"allow","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow"}}}}}' \
-opencode run --standalone --agent revisor -m '<proveedor>/<modelo>#high' --format json \
-  "$(cat .revision/prompt.md)" < /dev/null > .revision/ronda-1.jsonl
-```
-
-- `--standalone` y `< /dev/null` son obligatorios (sin el primero: `Agent not found: "revisor"`;
-  sin el segundo se queda colgado). En Windows (PowerShell): `$env:OPENCODE_CONFIG_CONTENT='...'`.
-- La respuesta es el texto de los eventos `"type":"text"`; el `sessionID` sirve para seguir la sesión
-  con `-s <sessionID>`.
+- **Gemini, DeepSeek, Qwen, Kimi, GLM...:** el mismo comando de OpenCode cambiando el modelo
+  (`-m '<proveedor>/<modelo>#high'`) tras `opencode auth login` con ese proveedor.
+- **Codex** (la herramienta oficial de OpenAI): `codex exec --sandbox read-only --skip-git-repo-check -
+  < .revision/prompt.md > .revision/ronda-1.md`. `--sandbox read-only` es lo que le impide tocar nada;
+  las rondas, con `codex exec resume --last "..."`.
