@@ -22,8 +22,10 @@ Lánzalo **fuera del sandbox** si lo hay: abre un puerto local y deja el proceso
 normalmente bloquea las dos cosas. Imprime líneas `CLAVE=valor`:
 
 - `STATUS=STARTED`: guarda `URL`, `LOG` y `MIDF` y sigue al paso 2.
-- `STATUS=ALREADY_RUNNING`: ya había un receptor y un Monitor en esta sesión; usa `URL` y salta al
-  paso 3.
+- `STATUS=ALREADY_RUNNING`: ya había un receptor en esta sesión; usa esa `URL`. Si tu Monitor sigue
+  vivo (lo armaste tú hace menos de 30 minutos y no lo has parado), salta al paso 3; si no te consta,
+  ármalo otra vez en el paso 2: el receptor sigue aceptando envíos aunque nadie mire el registro, y la
+  página diría "Enviado" sin que te llegara nada.
 - `STATUS=CLIPBOARD` o `STATUS=WEB`: sin receptor; paso 3 sin URL.
 - `STATUS=ERROR`: cuéntale el error a la persona y sigue sin URL.
 
@@ -54,6 +56,9 @@ window.__CLAUDE_CLIPBOARD_MESSAGE__ = 'Copiado. Pégalo en el chat.';
 window.__CLAUDE_FALLBACK_MESSAGE__ = 'No he podido enviarlo directamente; lo he copiado. Pégalo en el chat.';
 ```
 
+Los tres mensajes son opcionales: sin ellos la página usa unos parecidos en español. Ponlos (traducidos)
+si la página va en otro idioma.
+
 El botón llama a:
 
 ```js
@@ -62,7 +67,8 @@ submitToClaude({ skill: 'explicar-en-web', kind: 'eleccion' /* o 'valores', 'edi
 ```
 
 Para cualquier otro botón de copiar (copiar CSS, copiar un texto) usa `copyToClipboard(texto)`, que
-tiene respaldos para cuando el navegador no deja copiar desde `file://`.
+tiene respaldos para cuando el navegador no deja copiar desde `file://`. Avisa con "Copiado."; para
+otro texto, `copyToClipboard(texto, { message: '...' })`.
 
 La URL lleva un `?t=` aleatorio de esta sesión que el receptor exige para aceptar el envío: no la
 enseñes en el chat ni la cambies.
