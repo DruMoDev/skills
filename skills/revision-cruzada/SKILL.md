@@ -56,7 +56,7 @@ Prepara el prompt en `.revision/prompt.md` con la plantilla de "Prompt del revis
 rellenando el contexto. Después ejecuta, desde la carpeta del proyecto:
 
 ```bash
-OPENCODE_CONFIG_CONTENT='{"agent":{"revisor":{"mode":"primary","description":"revisor de solo lectura","permission":{"edit":"deny","webfetch":"deny","external_directory":"deny","task":"deny","bash":{"*":"deny","cat*":"allow","ls*":"allow","head*":"allow","tail*":"allow","wc*":"allow","grep*":"allow","rg*":"allow","find*":"allow","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow"}}}}}' \
+OPENCODE_CONFIG_CONTENT='{"agent":{"revisor":{"mode":"primary","description":"revisor de solo lectura","permission":{"edit":"deny","webfetch":"deny","external_directory":"deny","task":"deny","bash":{"*":"deny","cat*":"allow","ls*":"allow","head*":"allow","tail*":"allow","wc*":"allow","grep*":"allow","rg*":"allow","find*":"allow","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow","*>*":"deny","find*-delete*":"deny","find*-exec*":"deny","find*-ok*":"deny","find*-fprint*":"deny","find*-fls*":"deny","rg*--pre*":"deny","git*--output*":"deny"}}}}}' \
 opencode run --standalone --agent revisor -m 'openai/gpt-6.3-astra#high' --format json \
   "$(cat .revision/prompt.md)" < /dev/null > .revision/ronda-1.jsonl
 ```
@@ -65,6 +65,9 @@ Importante:
 
 - **El agente `revisor`** (la variable `OPENCODE_CONFIG_CONTENT`) es lo que hace que solo pueda leer:
   no puede editar, ni usar la red, ni salir de la carpeta, y en el terminal solo comandos de lectura. No lo quites.
+  Las reglas `deny` del final van después de las `allow` a propósito (gana la última que encaja): cierran
+  lo que esos comandos de lectura dejarían escribir o ejecutar (`>`, `find -delete`/`-exec`, `rg --pre`,
+  `git ... --output`). Por eso también se le deniega un `2>/dev/null`: es lo esperado, no un error.
 - `--standalone` y `< /dev/null` son obligatorios (sin el primero: `Agent not found: "revisor"`;
   sin el segundo se queda colgado). En Windows (PowerShell): `$env:OPENCODE_CONFIG_CONTENT='...'`.
 - Una revisión tarda de 1 a 10 minutos. Usa un tiempo límite de al menos 30 minutos o ejecútalo en
