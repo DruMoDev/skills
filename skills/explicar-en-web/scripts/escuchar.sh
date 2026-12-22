@@ -1,27 +1,25 @@
 #!/usr/bin/env bash
-# escuchar.sh: arranca el receptor local de explicar-en-web (portado de html-skills-listen
-# skill, so the skill's SKILL.md shrinks to: (1) run this script, (2) arm
-# Monitor on the printed LOG path, (3) save the Monitor task ID.
+# escuchar.sh: arranca el receptor local de explicar-en-web (scripts/server.js) para esta sesión.
+# Después, el agente vigila con Monitor la ruta LOG que imprime y guarda el identificador de ese
+# Monitor en MIDF (ver references/devolver.md).
 #
-# Idempotent. Safe to call every time an interactive skill fires.
+# Es idempotente: se puede llamar cada vez que una página necesite devolver algo.
 #
-# Output is key=value lines on stdout, parseable by the agent:
-#   STATUS=WEB              — Claude Code web session, server mode unavailable.
-#   STATUS=ALREADY_RUNNING  — receiver already up for this session. URL printed.
-#   STATUS=STARTED          — receiver just started. URL + LOG + MIDF printed.
-#   STATUS=ERROR            — startup failed. ERROR=<reason>; raw log dumped.
+# Imprime líneas CLAVE=valor:
+#   STATUS=CLIPBOARD        sin identificador de sesión válido: no hay receptor, la página usa el portapapeles.
+#   STATUS=WEB              sesión de Claude Code en la nube: el navegador de la persona no llega a este 127.0.0.1.
+#   STATUS=ALREADY_RUNNING  ya había un receptor vivo de esta sesión. Imprime URL.
+#   STATUS=STARTED          receptor recién arrancado. Imprime URL (además de LOG y MIDF).
+#   STATUS=ERROR            no arrancó. ERROR=<motivo> y, debajo, el registro.
 #
-# Self-locating: the script finds server.js at $SCRIPT_DIR/../server.js, so
-# it works regardless of whether CLAUDE_PLUGIN_ROOT is in the environment.
-# Honored env: CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE_SESSION_ID.
+# Variables que lee: CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE_SESSION_ID, XDG_RUNTIME_DIR.
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SKILL_DIR="$(dirname "$SCRIPT_DIR")"
 SERVER_JS="$SCRIPT_DIR/server.js"
 
-# Do not share receiver state across hosts without a real session identifier.
+# Sin un identificador de sesión de verdad no se comparte estado: portapapeles.
 case "${CLAUDE_CODE_SESSION_ID:-}" in
   ""|no-session|*[!a-zA-Z0-9_-]*)
     echo "STATUS=CLIPBOARD"
@@ -42,25 +40,39 @@ echo "SID=$SID"
 echo "LOG=$LOGF"
 echo "MIDF=$MIDF"
 
-# Web-mode short-circuit.
 if [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
   echo "STATUS=WEB"
   exit 0
 fi
 
-# Idempotency: receiver already alive for this session.
-if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && [ -s "$URLF" ]; then
-  echo "STATUS=ALREADY_RUNNING"
-  echo "URL=$(cat "$URLF")"
-  exit 0
+# ¿El pid es un receptor vivo? Un pidfile viejo puede apuntar a un proceso que ya no existe, a un
+# zombi o, tras reiniciar el equipo, a otro programa que ha heredado el número: `kill -0` solo no basta.
+es_receptor() {
+  case "$1" in ""|*[!0-9]*) return 1 ;; esac
+  kill -0 "$1" 2>/dev/null || return 1
+  local cmd
+  # Donde `ps` no admite -o (Git Bash en Windows) no se puede mirar: me fío del pid.
+  cmd=$(ps -p "$1" -o command= 2>/dev/null) || return 0
+  case "$cmd" in *server.js*) return 0 ;; *) return 1 ;; esac
+}
+
+# Idempotencia: el receptor de esta sesión sigue vivo.
+OLD=$(cat "$PIDF" 2>/dev/null)
+if es_receptor "$OLD"; then
+  if [ -s "$URLF" ]; then
+    echo "STATUS=ALREADY_RUNNING"
+    echo "URL=$(cat "$URLF")"
+    exit 0
+  fi
+  # Vivo pero sin URL (un arranque anterior a medias): se sustituye, no se deja suelto.
+  kill "$OLD" 2>/dev/null
 fi
 
-# Opportunistic cleanup of stale dead-session files (silent no-op if nothing).
+# Limpieza de ficheros de sesiones cuyo receptor ya no existe.
 for f in "$DIR"/*.pid; do
   [ -f "$f" ] || continue
   [ "$f" = "$PIDF" ] && continue
-  P=$(cat "$f" 2>/dev/null)
-  if [ -z "$P" ] || ! kill -0 "$P" 2>/dev/null; then
+  if ! es_receptor "$(cat "$f" 2>/dev/null)"; then
     base=${f%.pid}
     rm -f "$base.pid" "$base.log" "$base.url" "$base.monitor-id"
   fi
@@ -72,36 +84,36 @@ if [ ! -f "$SERVER_JS" ]; then
   exit 1
 fi
 
-# Start the receiver on an ephemeral port. HTML_SKILLS_CHANNEL_PORT=0 makes
-# Node pick an open one.
-rm -f "$LOGF" "$URLF"  # nunca escribir a través de un enlace plantado
+# El receptor elige un puerto libre (HTML_SKILLS_CHANNEL_PORT=0).
+rm -f "$PIDF" "$LOGF" "$URLF"  # nunca escribir a través de un enlace plantado
 : > "$LOGF"
 HTML_SKILLS_CHANNEL_PORT=0 nohup node "$SERVER_JS" > "$LOGF" 2>&1 </dev/null &
-echo $! > "$PIDF"
-sleep 0.5
+PID=$!
+echo "$PID" > "$PIDF"
 
-# Verify it's alive.
-PID=$(cat "$PIDF")
-if ! kill -0 "$PID" 2>/dev/null; then
+falla() {
+  kill "$PID" 2>/dev/null
+  rm -f "$PIDF" "$URLF"
   echo "STATUS=ERROR"
-  echo "ERROR=receiver-died-on-startup"
+  echo "ERROR=$1"
   echo "--- log ---"
   cat "$LOGF"
   exit 1
-fi
+}
 
-# Parse the chosen URL out of the receiver's log. The URL carries the
-# per-session auth token as its `?t=` query string — capture it whole; the
-# receiver rejects any POST that doesn't present the token.
-URL=$(grep -oE 'listening on http://127\.0\.0\.1:[0-9]+/\?t=[^[:space:]]+' "$LOGF" | tail -1 \
-      | sed 's/listening on //')
-if [ -z "$URL" ]; then
-  echo "STATUS=ERROR"
-  echo "ERROR=no-listening-line-in-log"
-  echo "--- log ---"
-  cat "$LOGF"
-  exit 1
-fi
+# Espera (hasta 5 s) a que el receptor diga en el log en qué URL escucha. La URL lleva el token
+# de la sesión en `?t=`: se guarda entera, porque el receptor rechaza todo envío que no lo traiga.
+URL=""
+i=0
+while [ "$i" -lt 50 ]; do
+  URL=$(grep -oE 'listening on http://127\.0\.0\.1:[0-9]+/\?t=[^[:space:]]+' "$LOGF" | tail -1 \
+        | sed 's/listening on //')
+  [ -n "$URL" ] && break
+  kill -0 "$PID" 2>/dev/null || falla receiver-died-on-startup
+  sleep 0.1
+  i=$((i + 1))
+done
+[ -n "$URL" ] || falla no-listening-line-in-log
 echo "$URL" > "$URLF"
 
 echo "STATUS=STARTED"
