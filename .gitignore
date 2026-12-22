@@ -1,0 +1,4 @@
+node_modules/
+tmp/
+.revision/
+.DS_Store

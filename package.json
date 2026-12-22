@@ -1,0 +1,9 @@
+{
+  "name": "skills-de-dru",
+  "private": true,
+  "description": "Pruebas del repo. Las skills no tienen dependencias: cada una se instala copiando su carpeta.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  }
+}
