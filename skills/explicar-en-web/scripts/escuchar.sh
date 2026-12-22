@@ -51,8 +51,9 @@ es_receptor() {
   case "$1" in ""|*[!0-9]*) return 1 ;; esac
   kill -0 "$1" 2>/dev/null || return 1
   local cmd
-  # Donde `ps` no admite -o (Git Bash en Windows) no se puede mirar: me fío del pid.
-  cmd=$(ps -p "$1" -o command= 2>/dev/null) || return 0
+  # -ww: sin recortar la línea al ancho del terminal (si no, una ruta larga esconde "server.js").
+  # Donde `ps` no admite estas opciones (Git Bash en Windows) no se puede mirar: me fío del pid.
+  cmd=$(ps -ww -p "$1" -o command= 2>/dev/null) || return 0
   case "$cmd" in *server.js*) return 0 ;; *) return 1 ;; esac
 }
 
