@@ -50,6 +50,9 @@ Crea `.revision/contexto.md` en la carpeta del proyecto. Es lo que hace buena la
 
 No le pidas "encuentra fallos": eso le empuja a inventarlos.
 
+Si el proyecto usa git, que `.revision/` no acabe en un commit: `echo '.revision/' >> .git/info/exclude`
+(no toca el `.gitignore` del usuario).
+
 ## Paso 2: lanza al revisor
 
 Prepara el prompt en `.revision/prompt.md` con la plantilla de "Prompt del revisor" (abajo),
@@ -163,7 +166,7 @@ El método es el mismo con los papeles al revés: el revisor se lanza con Claude
 interactivo y solo con herramientas de lectura:
 
 ```bash
-claude -p --tools "Read,Grep,Glob" --permission-mode dontAsk < .revision/prompt.md > .revision/ronda-1.txt
+claude -p --tools "Read,Grep,Glob" --permission-mode dontAsk < .revision/prompt.md > .revision/ronda-1.md
 ```
 
 ## Errores típicos
