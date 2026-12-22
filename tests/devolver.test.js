@@ -84,12 +84,12 @@ test('si el receptor rechaza o no contesta, copia al portapapeles y lo dice', as
 
 test('sin receptor va directo al portapapeles, con los mensajes de la página', async () => {
   const p = pagina();
-  p.window.__CLAUDE_CLIPBOARD_MESSAGE__ = 'Copiado. Pégalo en el chat.';
+  p.window.__CLAUDE_CLIPBOARD_MESSAGE__ = 'Mensaje propio de la página';
   const avisos = [];
   const via = await p.window.submitToClaude(ENVIO, { onResult: m => avisos.push(m) });
   assert.equal(via, 'clipboard');
   assert.deepEqual(JSON.parse(p.copiado[0]), ENVIO);
-  assert.deepEqual(avisos, ['Copiado. Pégalo en el chat.']);
+  assert.deepEqual(avisos, ['Mensaje propio de la página']);
 });
 
 test('si el navegador no deja copiar, enseña el resultado para copiarlo a mano', async () => {

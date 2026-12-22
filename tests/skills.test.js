@@ -21,7 +21,7 @@ function ficheros(dir, ext) {
 
 // Frontmatter sencillo: líneas `clave: valor` entre dos `---`.
 function frontmatter(texto) {
-  const m = texto.match(/^---\n([\s\S]*?)\n---\n/);
+  const m = texto.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n/);
   if (!m) return null;
   const datos = {};
   for (const linea of m[1].split('\n')) {
@@ -76,12 +76,13 @@ for (const nombre of nombres) {
   test(`${nombre}: cada eval tiene case.yaml, prompt.md y graders seguidos`, () => {
     const evals = path.join(dir, 'evals');
     if (!fs.existsSync(evals)) return;
-    for (const caso of fs.readdirSync(evals)) {
+    const carpetas = fs.readdirSync(evals, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);
+    for (const caso of carpetas) {
       const c = path.join(evals, caso);
       const yaml = fs.readFileSync(path.join(c, 'case.yaml'), 'utf8');
       assert.match(yaml, new RegExp(`^name: ${caso}$`, 'm'), `${caso}: name de case.yaml distinto de la carpeta`);
       assert.ok(fs.readFileSync(path.join(c, 'prompt.md'), 'utf8').trim().length > 0);
-      const graders = fs.readdirSync(path.join(c, 'graders')).sort();
+      const graders = fs.readdirSync(path.join(c, 'graders')).filter(g => g.endsWith('.md')).sort();
       assert.ok(graders.length > 0, `${caso}: sin graders`);
       graders.forEach((g, i) => {
         assert.equal(g, `${String(i + 1).padStart(2, '0')}.md`, `${caso}: numeración de graders con huecos`);
