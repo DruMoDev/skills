@@ -42,11 +42,14 @@
 //   __CLAUDE_SERVER_MESSAGE__ / opts.serverMessage       — after a successful POST
 //   __CLAUDE_CLIPBOARD_MESSAGE__ / opts.clipboardMessage — plain clipboard mode
 //   __CLAUDE_FALLBACK_MESSAGE__ / opts.fallbackMessage   — server mode failed, copied instead
+// Every user-facing default is in Spanish (this skill's default language);
+// for another language set the three globals above and pass opts.message to
+// copyToClipboard.
 //
 // Payload envelope (both modes carry the same JSON; pretty-printed on the
 // clipboard, compact on the wire since the receiver relays it into a
 // one-line notification):
-//   { skill: "html-<name>", kind: "<artifact-kind>", data: <...>, version: 1 }
+//   { skill: "explicar-en-web", kind: "eleccion" | "valores" | "edicion", data: <...>, version: 1 }
 
 (function () {
   // Opt-in payload redaction (opts.redactSecrets) — deliberately narrow.
@@ -95,8 +98,9 @@
       const red = redactKnownSecrets(json);
       if (red.count > 0) {
         json = red.json;
-        note = ' (' + red.count + ' secret-looking value'
-          + (red.count === 1 ? '' : 's') + ' redacted)';
+        note = red.count === 1
+          ? ' (1 valor con pinta de secreto, ocultado)'
+          : ' (' + red.count + ' valores con pinta de secreto, ocultados)';
       }
     }
 
@@ -113,12 +117,12 @@
         if (r.ok) {
           notify(opts, (opts.serverMessage
             || window.__CLAUDE_SERVER_MESSAGE__
-            || 'Submitted to Claude.') + note);
+            || 'Enviado.') + note);
           return 'server';
         }
         serverFailure = 'HTTP ' + r.status;
       } catch (e) {
-        serverFailure = 'unreachable';
+        serverFailure = 'sin respuesta';
       }
     }
     return clipboardSubmit(json, opts, note, serverFailure);
@@ -129,11 +133,11 @@
     if (serverFailure) {
       msg = opts.fallbackMessage
         || window.__CLAUDE_FALLBACK_MESSAGE__
-        || ("Claude's listener didn't answer (" + serverFailure + ") — copied to clipboard instead. Paste it into Claude.");
+        || ('No he podido enviarlo directamente (' + serverFailure + '); lo he copiado. Pégalo en el chat.');
     } else {
       msg = opts.clipboardMessage
         || window.__CLAUDE_CLIPBOARD_MESSAGE__
-        || 'Copied to clipboard — paste back into Claude.';
+        || 'Copiado. Pégalo en el chat.';
     }
     return copyToClipboard(json, { ...opts, message: msg + (note || ''), returnTag: 'clipboard' });
   }
@@ -145,7 +149,7 @@
   // contexts where the modern API rejects.
   async function copyToClipboard(text, opts) {
     opts = opts || {};
-    const msg = opts.message || 'Copied to clipboard.';
+    const msg = opts.message || 'Copiado.';
     if (await tryAsyncClipboard(text)) {
       notify(opts, msg);
       return opts.returnTag || 'copied';
@@ -185,7 +189,6 @@
   function notify(opts, msg) {
     if (typeof opts.onResult === 'function') { opts.onResult(msg); return; }
     const el = document.createElement('div');
-    el.textContent = msg;
     el.setAttribute('role', 'status');
     Object.assign(el.style, {
       position: 'fixed', bottom: '16px', left: '50%',
@@ -193,8 +196,13 @@
       padding: '10px 14px', borderRadius: '8px', font: '14px system-ui',
       zIndex: 99999, boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
     });
+    // The live region goes into the page empty and gets its text right
+    // after: screen readers announce changes to a region that already
+    // exists, not one that arrives with its text already in it.
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 3500);
+    setTimeout(() => { el.textContent = msg; }, 30);
+    // Long messages (the fallback one) need more than a glance to read.
+    setTimeout(() => el.remove(), Math.max(3500, msg.length * 70));
   }
 
   // Absolute last resort: both clipboard paths failed. Drop a small
@@ -204,7 +212,7 @@
   function showInlineFallback(json) {
     const wrap = document.createElement('div');
     wrap.setAttribute('role', 'region');
-    wrap.setAttribute('aria-label', 'Manual copy required');
+    wrap.setAttribute('aria-label', 'Hay que copiarlo a mano');
     Object.assign(wrap.style, {
       position: 'fixed', left: '50%', bottom: '12px',
       transform: 'translateX(-50%)',
@@ -221,9 +229,9 @@
     const main = document.createElement('div');
     const msg = document.createElement('div');
     const isApple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
-    msg.textContent = 'Auto-copy unavailable here. Press '
-      + (isApple ? '⌘A then ⌘C' : 'Ctrl+A then Ctrl+C')
-      + ' in the box, then paste into Claude.';
+    msg.textContent = 'Aquí no puedo copiarlo solo. Pulsa '
+      + (isApple ? '⌘A y luego ⌘C' : 'Ctrl+A y luego Ctrl+C')
+      + ' dentro del cuadro y pégalo en el chat.';
     msg.style.marginBottom = '6px';
     main.appendChild(msg);
 
@@ -231,12 +239,13 @@
     ta.value = json;
     ta.readOnly = true;
     ta.spellcheck = false;
+    ta.setAttribute('aria-label', 'Resultado para copiar');
     Object.assign(ta.style, {
       width: '100%', minHeight: '60px', maxHeight: '160px',
       resize: 'vertical', padding: '6px 8px',
       font: '12px ui-monospace, monospace',
       background: '#fff', color: '#111',
-      border: 'none', borderRadius: '6px', outline: 'none',
+      border: 'none', borderRadius: '6px',
       boxSizing: 'border-box',
     });
     main.appendChild(ta);
@@ -244,7 +253,7 @@
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '×';
-    close.setAttribute('aria-label', 'Dismiss');
+    close.setAttribute('aria-label', 'Cerrar');
     Object.assign(close.style, {
       background: 'transparent', border: 'none', color: '#fff',
       fontSize: '18px', cursor: 'pointer', lineHeight: '1',

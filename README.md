@@ -25,7 +25,18 @@ o de `~/.claude/skills/` (todos tus proyectos).
 | Skill | Qué hace |
 | --- | --- |
 | [`revision-cruzada`](skills/revision-cruzada/SKILL.md) | Cuando Claude termina un trabajo, se lo pasa a GPT (vía OpenCode) para que lo revise sin poder tocar nada, y aplica solo lo que comprueba que es verdad. Vale con cualquier combinación: Gemini, DeepSeek, Kimi y otros vía OpenCode. |
+| [`explicar-en-web`](skills/explicar-en-web/SKILL.md) | Convierte lo que no entiendes (un concepto, unas finanzas, un contrato, un código) en una página web con dibujos y un ejemplo que se puede tocar. También compara opciones lado a lado, monta prototipos con controles y te deja ordenar una lista y devolvérsela al agente. Un solo archivo HTML, sin internet. |
+
+## Desarrollo
+
+Las skills no tienen dependencias. Las pruebas (del receptor local de `explicar-en-web` y de que cada
+skill está bien formada y enlazada) solo necesitan Node.js 22 o superior:
+
+```bash
+npm test
+```
 
 ## Licencia
 
-MIT. Úsalas, cámbialas y compártelas.
+MIT. Úsalas, cámbialas y compártelas. El receptor local de `explicar-en-web` viene de
+[f-labs-io/agent-html-skills](https://github.com/f-labs-io/agent-html-skills) (MIT).

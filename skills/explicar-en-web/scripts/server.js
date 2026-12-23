@@ -224,19 +224,38 @@ const httpServer = http.createServer(async (req, res) => {
     return;
   }
 
-  let body = '';
-  req.setEncoding('utf8');
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > MAX_BODY_BYTES) {
-      res.writeHead(413, {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-      });
-      res.end(JSON.stringify({ ok: false, error: 'body too large' }));
-      return;
-    }
+  // Read the body as raw bytes so the cap is a real byte cap (a string's
+  // .length counts UTF-16 units: 256K "€" would be 768KB on the wire).
+  const tooLarge = () => {
+    res.writeHead(413, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end(JSON.stringify({ ok: false, error: 'body too large' }));
+  };
+  if (Number(req.headers['content-length']) > MAX_BODY_BYTES) {
+    tooLarge();
+    return;
   }
+  const chunks = [];
+  let received = 0;
+  try {
+    for await (const chunk of req) {
+      received += chunk.length;
+      if (received > MAX_BODY_BYTES) {
+        tooLarge();
+        return;
+      }
+      chunks.push(chunk);
+    }
+  } catch (e) {
+    // The client went away mid-body (tab closed, page reloaded). Nothing to
+    // forward and nobody to answer; without this catch the rejection would
+    // take the whole receiver down and every later submission with it.
+    log(`request aborted before the body was complete: ${e.message}`);
+    return;
+  }
+  const body = Buffer.concat(chunks).toString('utf8');
 
   // Pull a few attributes off the payload for the <channel> tag, so Claude
   // can route without parsing the body. Best-effort — a token-validated
